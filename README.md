@@ -1348,6 +1348,12 @@ var call = await client.Calls.CreateAsync(new CreateCallRequest
 {
     To = "+12025550143",
     AgentId = "3c4d5e6f-7081-4293-a4b5-c6d7e8f90a1b",
+    Consent = new CallConsent                     // required: the person agreed to be called
+    {
+        Type = CallConsentType.PriorExpressWritten,
+        CapturedAt = "2026-11-02T15:04:05Z",
+        Source = "Booking form",
+    },
     From = "+15125550123",                        // optional with one voice-enabled number
     Context = "You are calling Jordan to confirm the 3pm appointment on Tuesday.",
     Metadata = new() { ["crmId"] = "lead_8812" }, // echoed on every read and webhook

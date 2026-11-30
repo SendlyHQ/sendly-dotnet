@@ -134,6 +134,7 @@ public class CallsResourceTests : IDisposable
     {
         To = "+15555550123",
         AgentId = AgentId,
+        Consent = new CallConsent { Type = CallConsentType.PriorExpress, CapturedAt = "2026-11-02T15:04:05Z" },
     };
 
     #region CreateAsync Tests
@@ -176,6 +177,10 @@ public class CallsResourceTests : IDisposable
         var body = await JsonBodyOfLastRequest();
         Assert.Equal("+15555550123", body.GetProperty("to").GetString());
         Assert.Equal(AgentId, body.GetProperty("agentId").GetString());
+        var consent = body.GetProperty("consent");
+        Assert.Equal("prior_express", consent.GetProperty("type").GetString());
+        Assert.Equal("2026-11-02T15:04:05Z", consent.GetProperty("capturedAt").GetString());
+        Assert.False(consent.TryGetProperty("source", out _));
         Assert.False(body.TryGetProperty("from", out _));
         Assert.False(body.TryGetProperty("context", out _));
         Assert.False(body.TryGetProperty("metadata", out _));
@@ -191,6 +196,12 @@ public class CallsResourceTests : IDisposable
         {
             To = "+15555550123",
             AgentId = AgentId,
+            Consent = new CallConsent
+            {
+                Type = CallConsentType.PriorExpressWritten,
+                CapturedAt = "2026-11-02T15:04:05Z",
+                Source = "Booking form",
+            },
             From = "+15555550188",
             Context = "You are calling Jordan to confirm the 3pm appointment on Tuesday.",
             Metadata = new Dictionary<string, string> { ["crmId"] = "lead_8812", ["source.ref"] = "q3" },
@@ -203,6 +214,8 @@ public class CallsResourceTests : IDisposable
         Assert.Equal("lead_8812", metadata.GetProperty("crmId").GetString());
         Assert.Equal("q3", metadata.GetProperty("source.ref").GetString());
         Assert.Equal(2, metadata.EnumerateObject().Count());
+        Assert.Equal("prior_express_written", body.GetProperty("consent").GetProperty("type").GetString());
+        Assert.Equal("Booking form", body.GetProperty("consent").GetProperty("source").GetString());
     }
 
     [Fact]
@@ -228,6 +241,21 @@ public class CallsResourceTests : IDisposable
     {
         await Assert.ThrowsAsync<ValidationException>(
             () => _client.Calls.CreateAsync(new CreateCallRequest { To = "+15555550123" }));
+        Assert.Empty(_mockHandler.Requests);
+    }
+
+    [Fact]
+    public async Task CreateAsync_WithoutConsent_ThrowsValidationExceptionBeforeAnyRequest()
+    {
+        await Assert.ThrowsAsync<ValidationException>(
+            () => _client.Calls.CreateAsync(new CreateCallRequest { To = "+15555550123", AgentId = AgentId }));
+        await Assert.ThrowsAsync<ValidationException>(
+            () => _client.Calls.CreateAsync(new CreateCallRequest
+            {
+                To = "+15555550123",
+                AgentId = AgentId,
+                Consent = new CallConsent { Type = CallConsentType.PriorExpress },
+            }));
         Assert.Empty(_mockHandler.Requests);
     }
 

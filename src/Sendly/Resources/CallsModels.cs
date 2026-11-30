@@ -573,6 +573,39 @@ public class CallTranscriptLine
     public int AtMs { get; set; }
 }
 
+/// <summary>The kind of consent the person being called gave. Used in <see cref="CallConsent.Type"/>.</summary>
+public static class CallConsentType
+{
+    /// <summary>Written consent, which telemarketing calls with an artificial voice need.</summary>
+    public const string PriorExpressWritten = "prior_express_written";
+
+    /// <summary>Consent that was not written, enough for calls that are not telemarketing.</summary>
+    public const string PriorExpress = "prior_express";
+}
+
+/// <summary>
+/// Your attestation that the person agreed to be called by an AI agent.
+/// Stored with the call; the API cannot check it.
+/// </summary>
+public class CallConsent
+{
+    /// <summary>The kind of consent. See <see cref="CallConsentType"/>. Required.</summary>
+    [JsonPropertyName("type")]
+    public string Type { get; set; } = string.Empty;
+
+    /// <summary>When the consent was given, as an ISO 8601 timestamp. Required; not in the future.</summary>
+    [JsonPropertyName("capturedAt")]
+    public string CapturedAt { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Where or how the consent was captured, such as a form URL or a CRM
+    /// record id (up to 500 characters).
+    /// </summary>
+    [JsonPropertyName("source")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Source { get; set; }
+}
+
 /// <summary>
 /// Request to place a phone call handled by one of your AI agents.
 /// </summary>
@@ -585,6 +618,16 @@ public class CreateCallRequest
     /// <summary>The AI agent that talks on the call. Required.</summary>
     [JsonPropertyName("agentId")]
     public string AgentId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Your attestation that the person agreed to be called. Required,
+    /// because an AI agent (Sendly's or your own) handles every call placed
+    /// over the API; a call without it is refused with
+    /// <c>consent_required</c> (400).
+    /// </summary>
+    [JsonPropertyName("consent")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CallConsent? Consent { get; set; }
 
     /// <summary>
     /// A voice-enabled number in your workspace to call from. Required when
