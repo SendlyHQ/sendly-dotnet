@@ -18,7 +18,7 @@ public class SendlyClient : IDisposable
     /// <summary>
     /// SDK version.
     /// </summary>
-    public const string Version = "4.8.0";
+    public const string Version = "4.9.0";
 
     /// <summary>
     /// Default API base URL.

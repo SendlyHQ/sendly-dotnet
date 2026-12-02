@@ -25,7 +25,7 @@ dotnet add package Sendly
 Install-Package Sendly
 
 # PackageReference (add to .csproj)
-<PackageReference Include="Sendly" Version="4.8.0" />
+<PackageReference Include="Sendly" Version="4.9.0" />
 ```
 
 ## Namespaces
