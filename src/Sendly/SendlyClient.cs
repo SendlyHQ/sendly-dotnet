@@ -171,6 +171,12 @@ public class SendlyClient : IDisposable
     public VoiceResource Voice { get; }
 
     /// <summary>
+    /// Gets the Embed resource: short-lived sessions that show Sendly
+    /// components inside your own app.
+    /// </summary>
+    public EmbedResource Embed { get; }
+
+    /// <summary>
     /// Creates a new Sendly client.
     /// </summary>
     /// <param name="apiKey">Your Sendly API key</param>
@@ -230,6 +236,7 @@ public class SendlyClient : IDisposable
         ShortCodes = new ShortCodesResource(this);
         Calls = new CallsResource(this);
         Voice = new VoiceResource(this);
+        Embed = new EmbedResource(this);
     }
 
     /// <summary>

@@ -93,6 +93,163 @@ public class CallsResource
     }
 
     /// <summary>
+    /// Place a call that a person takes instead of an AI agent. Requires the
+    /// <c>calls:write</c> scope, a live API key and click-to-call switched on
+    /// for the workspace.
+    ///
+    /// With connect type <c>browser</c> the call comes back with
+    /// <see cref="HumanCall.Join"/>, a ten-minute token for the Sendly calling
+    /// client in your own web app. With <c>phone</c>, Sendly rings
+    /// <c>Connect.Number</c> first and dials <c>To</c> once it picks up. The
+    /// same calling hours (8am to 9pm in the recipient's local time),
+    /// do-not-call list, lines and daily minutes apply as for any call, and it
+    /// is charged at the phone call rate.
+    /// Ringing your phone first uses two lines, so that call costs twice
+    /// the rate from the moment the lead answers, and counts as two lines
+    /// and twice its minutes toward the daily limit.
+    /// An idempotency key is generated
+    /// automatically; pass <paramref name="options"/> to supply your own.
+    /// </summary>
+    /// <param name="request">Who to call and how you join</param>
+    /// <param name="options">Optional idempotency key</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns>The new call, ringing</returns>
+    /// <exception cref="ValidationException">Before any request when <c>to</c> or <c>connect</c> is missing or malformed</exception>
+    /// <exception cref="NotFoundException">404 <c>human_calls_not_enabled</c> until click-to-call is switched on</exception>
+    /// <exception cref="SendlyException">409 <c>do_not_call</c> / <c>lines_busy</c>, 422 <c>outside_calling_hours</c>, 428 <c>e911_required</c> (see <see cref="SendlyException.ApiErrorCode"/>)</exception>
+    public async Task<HumanCall> ClickToCallAsync(
+        ClickToCallRequest request,
+        IdempotentRequestOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrEmpty(request?.To))
+            throw new ValidationException("A destination 'to' is required");
+        var type = request.Connect?.Type;
+        if (type != CallConnectType.Browser && type != CallConnectType.Phone)
+            throw new ValidationException("A 'connect' with type browser or phone is required");
+        if (type == CallConnectType.Phone && string.IsNullOrWhiteSpace(request.Connect!.Number))
+            throw new ValidationException("A connect number is required for a phone connect");
+
+        using var doc = await _client.PostAsync("/calls", request, options?.IdempotencyKey, true, cancellationToken);
+        return JsonSerializer.Deserialize<HumanCall>(doc.RootElement.GetRawText(), _client.JsonOptions)!;
+    }
+
+    /// <summary>
+    /// Get a new join token for a call placed with connect type
+    /// <c>browser</c> for a browser that didn't join before its token expired. Once a browser has joined, leaving ends the call.
+    /// Each token lets one browser join this call only and stops working
+    /// after ten minutes. Requires the <c>calls:write</c> scope and a live key.
+    /// </summary>
+    /// <param name="id">Call identifier</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns>The call, with a new <see cref="HumanCall.Join"/></returns>
+    /// <exception cref="NotFoundException">404 <c>call_not_found</c> when the call isn't in this workspace</exception>
+    /// <exception cref="SendlyException">409 <c>call_not_joinable</c> / <c>call_ended</c></exception>
+    public async Task<HumanCall> JoinTokenAsync(
+        string id,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrEmpty(id))
+            throw new ValidationException("Call ID is required");
+
+        using var doc = await _client.PostAsync($"/calls/{Uri.EscapeDataString(id)}/token", new { }, null, false, cancellationToken);
+        return JsonSerializer.Deserialize<HumanCall>(doc.RootElement.GetRawText(), _client.JsonOptions)!;
+    }
+
+    /// <summary>
+    /// Schedule a call that rings your phone first, then dials <c>To</c> once
+    /// you pick up, at <c>ScheduledAt</c> (2 minutes to 30 days ahead).
+    /// Requires the <c>calls:write</c> scope, a live API key and click-to-call
+    /// switched on for the workspace.
+    ///
+    /// The call comes back with status <c>scheduled</c> and nothing is
+    /// dialled until then. At that time every check runs again (calling
+    /// hours, do-not-call list, credits, lines and daily minutes); one that
+    /// fails ends the call <c>failed</c> or <c>cancelled</c> with a
+    /// <see cref="Call.HangupClass"/> naming it, and it is not retried. Like
+    /// any call that rings your phone first, it uses two lines and costs
+    /// twice the phone call rate from the moment <c>To</c> answers. An
+    /// idempotency key is generated automatically; pass
+    /// <paramref name="options"/> to supply your own.
+    /// </summary>
+    /// <param name="request">Who to call, your phone, and when</param>
+    /// <param name="options">Optional idempotency key</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns>The scheduled call, with <see cref="Call.ScheduledAt"/></returns>
+    /// <exception cref="ValidationException">Before any request when <c>to</c>, a <c>phone</c> connect number or <c>scheduledAt</c> is missing; 400 <c>invalid_request</c> when <c>scheduledAt</c> is not 2 minutes to 30 days ahead</exception>
+    /// <exception cref="NotFoundException">404 <c>human_calls_not_enabled</c> until click-to-call is switched on</exception>
+    /// <exception cref="SendlyException">422 <c>outside_calling_hours</c> when either number is outside calling hours at <c>scheduledAt</c> (see <see cref="SendlyException.ApiErrorCode"/>)</exception>
+    public async Task<HumanCall> ScheduleAsync(
+        ScheduleCallRequest request,
+        IdempotentRequestOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrEmpty(request?.To))
+            throw new ValidationException("A destination 'to' is required");
+        if (request.Connect?.Type != CallConnectType.Phone || string.IsNullOrWhiteSpace(request.Connect.Number))
+            throw new ValidationException("A 'connect' with type phone and a number is required for a scheduled call");
+        if (string.IsNullOrWhiteSpace(request.ScheduledAt))
+            throw new ValidationException("'scheduledAt' is required");
+
+        using var doc = await _client.PostAsync("/calls", request, options?.IdempotencyKey, true, cancellationToken);
+        return JsonSerializer.Deserialize<HumanCall>(doc.RootElement.GetRawText(), _client.JsonOptions)!;
+    }
+
+    /// <summary>
+    /// Cancel a scheduled call before it rings. It becomes <c>cancelled</c>
+    /// with <see cref="Call.HangupClass"/> <c>schedule_cancelled</c>;
+    /// cancelling it again returns it as it is. Requires the
+    /// <c>calls:write</c> scope and a live API key. An idempotency key is
+    /// generated automatically; pass <paramref name="options"/> to supply
+    /// your own.
+    /// </summary>
+    /// <param name="id">Call identifier</param>
+    /// <param name="options">Optional idempotency key</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns>The cancelled call</returns>
+    /// <exception cref="NotFoundException">404 <c>call_not_found</c> when the call isn't in this workspace</exception>
+    /// <exception cref="SendlyException">409 <c>call_not_scheduled</c> when the call has already rung or ended</exception>
+    public async Task<Call> CancelAsync(
+        string id,
+        IdempotentRequestOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrEmpty(id))
+            throw new ValidationException("Call ID is required");
+
+        using var doc = await _client.PostAsync($"/calls/{Uri.EscapeDataString(id)}/cancel", new { }, options?.IdempotencyKey, true, cancellationToken);
+        return JsonSerializer.Deserialize<Call>(doc.RootElement.GetRawText(), _client.JsonOptions)!;
+    }
+
+    /// <summary>
+    /// Move a scheduled call to a new time, while it is still
+    /// <c>scheduled</c>. Requires the <c>calls:write</c> scope and a live API
+    /// key.
+    /// </summary>
+    /// <param name="id">Call identifier</param>
+    /// <param name="scheduledAt">The new time (ISO 8601 with a time zone), 2 minutes to 30 days ahead</param>
+    /// <param name="options">Optional idempotency key</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns>The call, still scheduled, with the new <see cref="Call.ScheduledAt"/></returns>
+    /// <exception cref="ValidationException">Before any request when <c>id</c> or <c>scheduledAt</c> is missing; 400 <c>invalid_request</c> for a bad time</exception>
+    /// <exception cref="NotFoundException">404 <c>call_not_found</c> when the call isn't in this workspace</exception>
+    /// <exception cref="SendlyException">409 <c>call_not_scheduled</c> when the call has already rung or ended, 422 <c>outside_calling_hours</c> when either number is outside calling hours at the new time</exception>
+    public async Task<Call> RescheduleAsync(
+        string id,
+        string scheduledAt,
+        IdempotentRequestOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrEmpty(id))
+            throw new ValidationException("Call ID is required");
+        if (string.IsNullOrWhiteSpace(scheduledAt))
+            throw new ValidationException("'scheduledAt' is required");
+
+        using var doc = await _client.PatchAsync($"/calls/{Uri.EscapeDataString(id)}", new Dictionary<string, object?> { ["scheduledAt"] = scheduledAt }, options?.IdempotencyKey, cancellationToken);
+        return JsonSerializer.Deserialize<Call>(doc.RootElement.GetRawText(), _client.JsonOptions)!;
+    }
+
+    /// <summary>
     /// List your workspace's calls, newest first. Requires the
     /// <c>calls:read</c> scope.
     ///
@@ -221,5 +378,27 @@ public class CallsResource
 
         using var doc = await _client.GetAsync($"/calls/{Uri.EscapeDataString(id)}/recording", null, cancellationToken);
         return JsonSerializer.Deserialize<CallRecording>(doc.RootElement.GetRawText(), _client.JsonOptions)!;
+    }
+
+    /// <summary>
+    /// Fetch a call's AI notes (preview): summary, what the caller wanted,
+    /// outcome, next steps, sentiment and any follow-up time. Notes are
+    /// written shortly after an answered agent call ends, once call summaries
+    /// are switched on with <see cref="VoiceCallSummariesResource.UpdateAsync"/>.
+    /// Requires the <c>calls:read</c> scope.
+    /// </summary>
+    /// <param name="id">Call identifier</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns>The notes, or their state while they are not ready</returns>
+    /// <exception cref="NotFoundException">404 <c>call_not_found</c> or <c>call_summaries_not_enabled</c></exception>
+    public async Task<CallSummary> SummaryAsync(
+        string id,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrEmpty(id))
+            throw new ValidationException("Call ID is required");
+
+        using var doc = await _client.GetAsync($"/calls/{Uri.EscapeDataString(id)}/summary", null, cancellationToken);
+        return JsonSerializer.Deserialize<CallSummary>(doc.RootElement.GetRawText(), _client.JsonOptions)!;
     }
 }

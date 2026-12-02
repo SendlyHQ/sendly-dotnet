@@ -68,6 +68,13 @@ public class Webhook
         public const string CallStarted = "call.started";
         public const string CallCompleted = "call.completed";
         public const string CallRecordingReady = "call.recording.ready";
+        public const string CallScheduled = "call.scheduled";
+        public const string CallScheduleCancelled = "call.schedule_cancelled";
+        public const string CallForwarded = "call.forwarded";
+        public const string CallMissed = "call.missed";
+        public const string CallVoicemail = "call.voicemail";
+        public const string CallSummarized = "call.summarized";
+        public const string CallTransferred = "call.transferred";
         public const string ShortCodeActionRequired = "short_code.action_required";
         public const string ShortCodeRejected = "short_code.rejected";
         public const string ShortCodeFiled = "short_code.filed";

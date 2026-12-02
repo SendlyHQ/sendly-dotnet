@@ -21,6 +21,12 @@ public static class VoiceMode
 
     /// <summary>An AI agent answers.</summary>
     public const string Agent = "agent";
+
+    /// <summary>
+    /// Calls ring the phone set with
+    /// <see cref="VoiceNumbersResource.SetForwardingAsync"/>.
+    /// </summary>
+    public const string Forward = "forward";
 }
 
 /// <summary>
@@ -193,6 +199,122 @@ public class UpdateVoiceNumberRequest
     [JsonPropertyName("agentId")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? AgentId { get; set; }
+}
+
+/// <summary>Voicemail for a forwarded call nobody answered.</summary>
+public class VoiceForwardingVoicemail
+{
+    /// <summary>Whether a missed caller can leave a voicemail.</summary>
+    [JsonPropertyName("enabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Enabled { get; set; }
+
+    /// <summary>What the caller hears first; null uses the default greeting.</summary>
+    [JsonPropertyName("greeting")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Greeting { get; set; }
+}
+
+/// <summary>
+/// The text sent from the number to a caller nobody answered. It is sent only
+/// when the number may send SMS and the caller has not opted out, and costs
+/// normal SMS credits.
+/// </summary>
+public class VoiceForwardingMissedCallText
+{
+    /// <summary>Whether a missed caller gets a text.</summary>
+    [JsonPropertyName("enabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Enabled { get; set; }
+
+    /// <summary>The text, up to 320 characters; null sends the default.</summary>
+    [JsonPropertyName("body")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Body { get; set; }
+}
+
+/// <summary>Where a number forwards its calls, and what happens when nobody answers.</summary>
+public class VoiceForwarding
+{
+    /// <summary>Always <c>voice_forwarding</c>.</summary>
+    [JsonPropertyName("object")]
+    public string Object { get; set; } = "voice_forwarding";
+
+    /// <summary>The forwarding number's id.</summary>
+    [JsonPropertyName("numberId")]
+    public string NumberId { get; set; } = string.Empty;
+
+    /// <summary>The forwarding number, in E.164.</summary>
+    [JsonPropertyName("phoneNumber")]
+    public string PhoneNumber { get; set; } = string.Empty;
+
+    /// <summary>True while calls are forwarded: the number's mode is <c>forward</c>.</summary>
+    [JsonPropertyName("active")]
+    public bool Active { get; set; }
+
+    /// <summary>The phone that rings, in E.164.</summary>
+    [JsonPropertyName("forwardTo")]
+    public string ForwardTo { get; set; } = string.Empty;
+
+    /// <summary>Seconds it rings before the call counts as missed.</summary>
+    [JsonPropertyName("ringTimeoutSecs")]
+    public int RingTimeoutSecs { get; set; }
+
+    /// <summary><c>caller</c> or <c>number</c>: the caller ID the forwarded call shows.</summary>
+    [JsonPropertyName("callerId")]
+    public string CallerId { get; set; } = "caller";
+
+    /// <summary>Voicemail settings.</summary>
+    [JsonPropertyName("voicemail")]
+    public VoiceForwardingVoicemail Voicemail { get; set; } = new();
+
+    /// <summary>Missed-call text settings.</summary>
+    [JsonPropertyName("missedCallText")]
+    public VoiceForwardingMissedCallText MissedCallText { get; set; } = new();
+
+    /// <summary>ISO 8601.</summary>
+    [JsonPropertyName("createdAt")]
+    public string CreatedAt { get; set; } = string.Empty;
+
+    /// <summary>ISO 8601.</summary>
+    [JsonPropertyName("updatedAt")]
+    public string UpdatedAt { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Request for <see cref="VoiceNumbersResource.SetForwardingAsync"/>. Only
+/// <see cref="ForwardTo"/> is required; properties left null take their
+/// defaults: 25 seconds of ringing, the caller's number as caller ID,
+/// voicemail on and the missed-call text off.
+/// </summary>
+public class SetVoiceForwardingRequest
+{
+    /// <summary>The US or Canadian phone to ring, in E.164.</summary>
+    [JsonPropertyName("forwardTo")]
+    public string ForwardTo { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Seconds to ring, 10 to 60. Keep it shorter than the time the phone
+    /// takes to send calls to its own voicemail.
+    /// </summary>
+    [JsonPropertyName("ringTimeoutSecs")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? RingTimeoutSecs { get; set; }
+
+    /// <summary><c>caller</c> (default) or <c>number</c>.</summary>
+    [JsonPropertyName("callerId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CallerId { get; set; }
+
+    /// <summary>Voicemail settings; on by default.</summary>
+    [JsonPropertyName("voicemail")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public VoiceForwardingVoicemail? Voicemail { get; set; }
+
+    /// <summary>Missed-call text settings; off by default.</summary>
+    [JsonPropertyName("missedCallText")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public VoiceForwardingMissedCallText? MissedCallText { get; set; }
 }
 
 /// <summary>What an agent may do on a call.</summary>
@@ -647,6 +769,10 @@ public class VoiceAgent
     [JsonPropertyName("tools")]
     public VoiceAgentTools Tools { get; set; } = new();
 
+    /// <summary>The agent's handover to a person (preview); null until one is set.</summary>
+    [JsonPropertyName("handover")]
+    public VoiceAgentHandover? Handover { get; set; }
+
     /// <summary>True when the agent holds its own scoped sending key, so <see cref="VoiceAgentTools.SendSms"/> can send.</summary>
     [JsonPropertyName("canSendSms")]
     public bool CanSendSms { get; set; }
@@ -724,6 +850,62 @@ public class CreateVoiceAgentRequest
     [JsonPropertyName("connection")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public VoiceAgentConnectionInput? Connection { get; set; }
+
+    /// <summary>Hand callers to a person (preview). See <see cref="VoiceAgentHandoverInput"/>.</summary>
+    [JsonPropertyName("handover")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public VoiceAgentHandoverInput? Handover { get; set; }
+}
+
+/// <summary>
+/// An agent's warm handover to a person (preview). The agent puts the caller
+/// on hold, rings <see cref="Number"/>, briefs the person and connects them
+/// once they press 1 or say yes; otherwise it offers a call back or a text.
+/// </summary>
+public class VoiceAgentHandover
+{
+    /// <summary>Whether the agent hands callers to a person.</summary>
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; set; }
+
+    /// <summary>The person's number, in E.164.</summary>
+    [JsonPropertyName("number")]
+    public string? Number { get; set; }
+
+    /// <summary>When to hand over, besides the caller asking for a person.</summary>
+    [JsonPropertyName("whenToHandOver")]
+    public string WhenToHandOver { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Handover settings to set (preview). <see cref="Number"/>, a US or Canadian
+/// E.164 number, is required while <see cref="Enabled"/> is true. Sending it
+/// before the preview is on fails with 403 <c>handover_not_enabled</c>.
+/// </summary>
+public class VoiceAgentHandoverInput
+{
+    /// <summary>Switch the handover on or off.</summary>
+    [JsonPropertyName("enabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Enabled { get; set; }
+
+    /// <summary>The person's number, in E.164.</summary>
+    [JsonPropertyName("number")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Number { get; set; }
+
+    /// <summary>Up to 1,000 characters on when to hand over.</summary>
+    [JsonPropertyName("whenToHandOver")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WhenToHandOver { get; set; }
+}
+
+/// <summary>Whether AI notes are written after each answered call (preview).</summary>
+public class VoiceCallSummarySettings
+{
+    /// <summary>Off by default.</summary>
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; set; }
 }
 
 /// <summary>
@@ -797,6 +979,11 @@ public class UpdateVoiceAgentRequest
     [JsonPropertyName("rotateSigningSecret")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool RotateSigningSecret { get; set; }
+
+    /// <summary>Handover settings to change (preview).</summary>
+    [JsonPropertyName("handover")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public VoiceAgentHandoverInput? Handover { get; set; }
 }
 
 /// <summary>

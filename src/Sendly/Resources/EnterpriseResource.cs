@@ -788,6 +788,59 @@ public class EnterpriseCreditsResource
     }
 }
 
+/// <summary>
+/// Adds agents in one request. Preview: the account needs the feature turned
+/// on, or the API answers 403 feature_disabled.
+/// </summary>
+public class EnterpriseAgentsResource
+{
+    private readonly SendlyClient _client;
+
+    internal EnterpriseAgentsResource(SendlyClient client)
+    {
+        _client = client;
+    }
+
+    /// <summary>
+    /// Adds an agent: their workspace, a hosted opt-in page, a toll-free number
+    /// (bought, which costs money, unless TollFreeNumber names the one already on
+    /// the workspace's verification), the toll-free verification, and optionally
+    /// an invitation and an API key. Runs in the background; read progress with
+    /// <see cref="GetAsync"/>. The same ExternalId always returns the same
+    /// onboarding, and restarts it from the failed step when it failed.
+    /// </summary>
+    public async Task<AgentOnboarding> OnboardAsync(
+        OnboardAgentRequest request,
+        IdempotentRequestOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (request == null || string.IsNullOrWhiteSpace(request.ExternalId))
+            throw new ValidationException("externalId is required");
+        if (string.IsNullOrWhiteSpace(request.Name))
+            throw new ValidationException("name is required");
+
+        using var response = await _client.PostAsync("/enterprise/agents", request, options?.IdempotencyKey, true, cancellationToken);
+        return AgentOnboarding.FromJson(response.RootElement, _client.JsonOptions);
+    }
+
+    /// <summary>
+    /// Reads an onboarding: each step's status and, for a failed step, the exact
+    /// error. The first read after the api_key step completes carries the key's
+    /// secret in ApiKey.Key.
+    /// </summary>
+    public async Task<AgentOnboarding> GetAsync(
+        string onboardingId,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrEmpty(onboardingId))
+            throw new ValidationException("Onboarding ID is required");
+
+        using var response = await _client.GetAsync(
+            $"/enterprise/agents/{Uri.EscapeDataString(onboardingId)}", null, cancellationToken);
+        return AgentOnboarding.FromJson(response.RootElement, _client.JsonOptions);
+    }
+}
+
 public class EnterpriseResource
 {
     private readonly SendlyClient _client;
@@ -798,6 +851,7 @@ public class EnterpriseResource
     public EnterpriseSettingsResource Settings { get; }
     public EnterpriseBillingResource Billing { get; }
     public EnterpriseCreditsResource Credits { get; }
+    public EnterpriseAgentsResource Agents { get; }
 
     internal EnterpriseResource(SendlyClient client)
     {
@@ -808,6 +862,7 @@ public class EnterpriseResource
         Settings = new EnterpriseSettingsResource(client);
         Billing = new EnterpriseBillingResource(client);
         Credits = new EnterpriseCreditsResource(client);
+        Agents = new EnterpriseAgentsResource(client);
     }
 
     public async Task<EnterpriseAccount> GetAccountAsync(

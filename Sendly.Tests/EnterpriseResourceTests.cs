@@ -327,4 +327,69 @@ public class EnterpriseResourceTests : IDisposable
         Assert.EndsWith("/enterprise/account", _mockHandler.LastRequest!.RequestUri!.AbsolutePath);
         Assert.Equal("org_1", Assert.Single(workspaces).Id);
     }
+
+    private const string OnboardingJson = @"{
+        ""id"": ""onb_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"",
+        ""externalId"": ""crm-42"",
+        ""status"": ""failed"",
+        ""workspaceId"": ""ws_9"",
+        ""apiKey"": { ""keyId"": ""key_9"", ""name"": ""CRM"", ""keyPrefix"": ""sk_test_v1_a"", ""type"": ""test"", ""key"": ""sk_test_v1_secret"" },
+        ""steps"": [
+            { ""name"": ""verification"", ""status"": ""failed"", ""startedAt"": null, ""completedAt"": null,
+              ""error"": { ""code"": ""resubmit_required"", ""message"": ""Fix it"" } }
+        ],
+        ""error"": { ""step"": ""verification"", ""code"": ""resubmit_required"", ""message"": ""Fix it"" },
+        ""createdAt"": ""2026-12-01T10:00:00.000Z"",
+        ""updatedAt"": ""2026-12-01T10:00:09.000Z"",
+        ""completedAt"": null
+    }";
+
+    [Fact]
+    public async Task OnboardAgent_SendsTheBodyAndIdempotencyKey()
+    {
+        _mockHandler.QueueResponse(HttpStatusCode.Accepted, OnboardingJson);
+
+        await _client.Enterprise.Agents.OnboardAsync(
+            new OnboardAgentRequest
+            {
+                ExternalId = "crm-42",
+                Name = "Ada",
+                Business = new AgentBusinessDetails { BusinessName = "Ada LLC", Website = "https://ada.example" },
+                ApiKey = new AgentApiKeyOptions { Type = "test" },
+            },
+            new IdempotentRequestOptions { IdempotencyKey = "onboard-42" });
+
+        var request = _mockHandler.LastRequest!;
+        Assert.Equal(HttpMethod.Post, request.Method);
+        Assert.EndsWith("/enterprise/agents", request.RequestUri!.AbsolutePath);
+        Assert.Equal("onboard-42", request.Headers.GetValues("Idempotency-Key").Single());
+        var body = JsonDocument.Parse(await BodyOfLastRequest()).RootElement;
+        Assert.Equal("crm-42", body.GetProperty("externalId").GetString());
+        Assert.Equal("Ada LLC", body.GetProperty("business").GetProperty("businessName").GetString());
+        Assert.Equal("test", body.GetProperty("apiKey").GetProperty("type").GetString());
+        Assert.False(body.TryGetProperty("tollFreeNumber", out _));
+        Assert.False(body.TryGetProperty("invite", out _));
+    }
+
+    [Fact]
+    public async Task OnboardAgent_NeedsAnExternalId()
+    {
+        await Assert.ThrowsAsync<Sendly.Exceptions.ValidationException>(() =>
+            _client.Enterprise.Agents.OnboardAsync(new OnboardAgentRequest { Name = "Ada" }));
+        Assert.Null(_mockHandler.LastRequest);
+    }
+
+    [Fact]
+    public async Task GetOnboarding_ReadsTheFailedStepAndTheKey()
+    {
+        _mockHandler.QueueSuccessResponse(OnboardingJson);
+
+        var onboarding = await _client.Enterprise.Agents.GetAsync("onb_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+
+        Assert.EndsWith("/enterprise/agents/onb_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", _mockHandler.LastRequest!.RequestUri!.AbsolutePath);
+        Assert.Equal("ws_9", onboarding.WorkspaceId);
+        Assert.Equal("sk_test_v1_secret", onboarding.ApiKey!.Key);
+        Assert.Equal("resubmit_required", onboarding.Error!.Code);
+        Assert.Equal("resubmit_required", Assert.Single(onboarding.Steps).Error!.Code);
+    }
 }

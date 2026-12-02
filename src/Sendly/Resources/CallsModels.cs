@@ -4,11 +4,15 @@ namespace Sendly.Resources;
 
 /// <summary>
 /// Where a call is in its lifecycle. Reported as <see cref="Call.Status"/>.
+/// <c>scheduled</c> is waiting for its <see cref="Call.ScheduledAt"/>;
 /// <c>ringing</c> and <c>active</c> are live; every other value is terminal.
 /// Values are plain strings so a status added later still deserializes.
 /// </summary>
 public static class CallStatus
 {
+    /// <summary>Waiting for its <see cref="Call.ScheduledAt"/>; nothing has been dialled yet.</summary>
+    public const string Scheduled = "scheduled";
+
     /// <summary>The far end is being rung; nobody has answered yet.</summary>
     public const string Ringing = "ringing";
 
@@ -223,6 +227,39 @@ public static class CallHangupClass
     /// <summary>Your own agent couldn't be reached and nobody else could take the call.</summary>
     public const string AgentByoFailed = "agent_byo_failed";
 
+    /// <summary>A scheduled call was cancelled with <see cref="CallsResource.CancelAsync"/> before it rang.</summary>
+    public const string ScheduleCancelled = "schedule_cancelled";
+
+    /// <summary>A scheduled call was not placed: a number was outside calling hours at its time.</summary>
+    public const string OutsideCallingHours = "outside_calling_hours";
+
+    /// <summary>A scheduled call was not placed: the number was on the do-not-call list at its time.</summary>
+    public const string DoNotCall = "do_not_call";
+
+    /// <summary>A scheduled call was not placed: the workspace did not have enough credits at its time.</summary>
+    public const string InsufficientCredits = "insufficient_credits";
+
+    /// <summary>A scheduled call was not placed: every line was in use at its time.</summary>
+    public const string LinesBusy = "lines_busy";
+
+    /// <summary>A scheduled call was not placed: the workspace had used its daily call minutes.</summary>
+    public const string DailyCallLimit = "daily_call_limit";
+
+    /// <summary>A scheduled call was not placed: calling was no longer switched on for the workspace.</summary>
+    public const string CallsNotEnabled = "calls_not_enabled";
+
+    /// <summary>A scheduled call was cancelled because the account or workspace was suspended.</summary>
+    public const string AccountSuspended = "account_suspended";
+
+    /// <summary>A scheduled call was cancelled because the API key that scheduled it was revoked or expired.</summary>
+    public const string KeyRevoked = "key_revoked";
+
+    /// <summary>A scheduled call was cancelled because the person who scheduled it left the workspace.</summary>
+    public const string MemberRemoved = "member_removed";
+
+    /// <summary>A scheduled call was cancelled because the workspace role or API key that scheduled it no longer allows placing calls.</summary>
+    public const string PermissionRemoved = "permission_removed";
+
     /// <summary>Ended for a reason the API does not classify.</summary>
     public const string Ended = "ended";
 }
@@ -326,6 +363,24 @@ public static class CallErrorCode
 
     /// <summary>409: a transfer is already under way, or the call has had 3 transfer attempts.</summary>
     public const string TransferInProgress = "transfer_in_progress";
+
+    /// <summary>404: click-to-call is not switched on for this workspace yet.</summary>
+    public const string HumanCallsNotEnabled = "human_calls_not_enabled";
+
+    /// <summary>409: only calls placed with connect type <c>browser</c> can be joined from a browser.</summary>
+    public const string CallNotJoinable = "call_not_joinable";
+
+    /// <summary>409: the call has already ended.</summary>
+    public const string CallEnded = "call_ended";
+
+    /// <summary>409: the number is on the workspace's do-not-call list.</summary>
+    public const string DoNotCall = "do_not_call";
+
+    /// <summary>422: calls can only be placed between 8am and 9pm in the recipient's local time.</summary>
+    public const string OutsideCallingHours = "outside_calling_hours";
+
+    /// <summary>409: the call is no longer scheduled: it has already rung or ended.</summary>
+    public const string CallNotScheduled = "call_not_scheduled";
 
     /// <summary>400: <c>VoiceMode</c> is not <c>none</c>, <c>ring_dashboard</c> or <c>agent</c>.</summary>
     public const string InvalidVoiceMode = "invalid_voice_mode";
@@ -540,6 +595,10 @@ public class Call
     [JsonPropertyName("transfer")]
     public CallTransfer? Transfer { get; set; }
 
+    /// <summary>Set only on a call the number forwarded to another phone.</summary>
+    [JsonPropertyName("forwarding")]
+    public CallForwarding? Forwarding { get; set; }
+
     /// <summary><c>recording</c>, <c>ready</c>, <c>failed</c>, or null when there is no recording. See <see cref="CallRecordingStatus"/>.</summary>
     [JsonPropertyName("recordingStatus")]
     public string? RecordingStatus { get; set; }
@@ -555,6 +614,297 @@ public class Call
     /// </summary>
     [JsonPropertyName("transcript")]
     public List<CallTranscriptLine>? Transcript { get; set; }
+
+    /// <summary>
+    /// The call's AI notes (preview). Present only on
+    /// <see cref="CallsResource.GetAsync"/> once call summaries are switched on.
+    /// </summary>
+    [JsonPropertyName("summary")]
+    public CallSummary? Summary { get; set; }
+
+    /// <summary>
+    /// The agent's warm handover to a person (preview). Present only on
+    /// <see cref="CallsResource.GetAsync"/> when the agent handed the call over.
+    /// </summary>
+    [JsonPropertyName("handover")]
+    public CallHandover? Handover { get; set; }
+
+    /// <summary>
+    /// How the person joins a call placed with
+    /// <see cref="CallsResource.ClickToCallAsync"/>; null on every other call.
+    /// </summary>
+    [JsonPropertyName("connect")]
+    public CallConnect? Connect { get; set; }
+
+    /// <summary>
+    /// When Sendly rings your phone for a call placed with
+    /// <see cref="CallsResource.ScheduleAsync"/> (ISO 8601); null on every
+    /// other call. Present before and after the call rings.
+    /// </summary>
+    [JsonPropertyName("scheduledAt")]
+    public string? ScheduledAt { get; set; }
+}
+
+/// <summary>How the person on a click-to-call call joins it. Used in <see cref="CallConnect.Type"/>.</summary>
+public static class CallConnectType
+{
+    /// <summary>Join from a browser with the call's join token.</summary>
+    public const string Browser = "browser";
+
+    /// <summary>Sendly rings a phone first, then dials the call's number once it picks up.</summary>
+    public const string Phone = "phone";
+}
+
+/// <summary>How the person on a click-to-call call joins it. Reported as <see cref="Call.Connect"/>.</summary>
+public class CallConnect
+{
+    /// <summary><c>browser</c> or <c>phone</c>. See <see cref="CallConnectType"/>.</summary>
+    [JsonPropertyName("type")]
+    public string Type { get; set; } = string.Empty;
+
+    /// <summary>The phone Sendly rang first, in E.164 format; null for a browser call.</summary>
+    [JsonPropertyName("number")]
+    public string? Number { get; set; }
+
+    /// <summary>When that phone picked up (ISO 8601); null until then, and always for a browser call.</summary>
+    [JsonPropertyName("answeredAt")]
+    public string? AnsweredAt { get; set; }
+}
+
+/// <summary>
+/// What a browser needs to join a call placed with connect type
+/// <c>browser</c>. Reported as <see cref="HumanCall.Join"/>.
+/// </summary>
+public class CallJoin
+{
+    /// <summary>A signed token that lets one browser join this call only.</summary>
+    [JsonPropertyName("token")]
+    public string Token { get; set; } = string.Empty;
+
+    /// <summary>Where the Sendly calling client connects.</summary>
+    [JsonPropertyName("url")]
+    public string Url { get; set; } = string.Empty;
+
+    /// <summary>When the token stops working (ISO 8601), ten minutes after it was issued.</summary>
+    [JsonPropertyName("expiresAt")]
+    public string ExpiresAt { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// A call placed with <see cref="CallsResource.ClickToCallAsync"/>, as that
+/// method and <see cref="CallsResource.JoinTokenAsync"/> return it.
+/// </summary>
+public class HumanCall : Call
+{
+    /// <summary>What a browser needs to join the call; null when the connect type is <c>phone</c>.</summary>
+    [JsonPropertyName("join")]
+    public CallJoin? Join { get; set; }
+}
+
+/// <summary>How you join a call placed with <see cref="CallsResource.ClickToCallAsync"/>.</summary>
+public class CallConnectTarget
+{
+    /// <summary><c>browser</c> or <c>phone</c>. See <see cref="CallConnectType"/>. Required.</summary>
+    [JsonPropertyName("type")]
+    public string Type { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The phone to ring first, in E.164 format. Required for <c>phone</c>: a
+    /// US or Canadian number that isn't <c>To</c>, the <c>From</c> number or
+    /// another Sendly number, and isn't on the do-not-call list.
+    /// </summary>
+    [JsonPropertyName("number")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Number { get; set; }
+
+    /// <summary>Shown as the caller (1-100 characters).</summary>
+    [JsonPropertyName("name")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Name { get; set; }
+}
+
+/// <summary>Request to place a call that a person takes instead of an AI agent.</summary>
+public class ClickToCallRequest
+{
+    /// <summary>Number to call, in E.164 format. US and Canada only.</summary>
+    [JsonPropertyName("to")]
+    public string To { get; set; } = string.Empty;
+
+    /// <summary>How you join the call. Required.</summary>
+    [JsonPropertyName("connect")]
+    public CallConnectTarget? Connect { get; set; }
+
+    /// <summary>A local voice-enabled number in your workspace to call from. Optional when there is exactly one.</summary>
+    [JsonPropertyName("from")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? From { get; set; }
+
+    /// <summary>
+    /// Record the call, or not; null uses the workspace setting. Nothing
+    /// announces the recording, so tell the other person.
+    /// </summary>
+    [JsonPropertyName("record")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Record { get; set; }
+
+    /// <summary>Longest the call may run once answered, 60-3600 seconds.</summary>
+    [JsonPropertyName("maxDurationSecs")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? MaxDurationSecs { get; set; }
+
+    /// <summary>Optional consent attestation, stored with the call.</summary>
+    [JsonPropertyName("consent")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CallConsent? Consent { get; set; }
+
+    /// <summary>Up to 20 key/value pairs stored with the call, as on <see cref="CreateCallRequest.Metadata"/>.</summary>
+    [JsonPropertyName("metadata")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string>? Metadata { get; set; }
+}
+
+/// <summary>
+/// Request to schedule a call that rings your phone first, at a time you
+/// choose. <see cref="Connect"/> must have type <c>phone</c>.
+/// </summary>
+public class ScheduleCallRequest
+{
+    /// <summary>Number to call, in E.164 format. US and Canada only.</summary>
+    [JsonPropertyName("to")]
+    public string To { get; set; } = string.Empty;
+
+    /// <summary>Your own phone, rung first at <see cref="ScheduledAt"/>. Type must be <c>phone</c>. Required.</summary>
+    [JsonPropertyName("connect")]
+    public CallConnectTarget? Connect { get; set; }
+
+    /// <summary>
+    /// When to ring your phone (ISO 8601 with a time zone), from 2 minutes to
+    /// 30 days ahead. Both numbers must be inside calling hours then. Required.
+    /// </summary>
+    [JsonPropertyName("scheduledAt")]
+    public string ScheduledAt { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Text your phone a reminder from the <c>From</c> number when it doesn't
+    /// pick up at the scheduled time. Sent only when that number can text
+    /// yours, and charged like any SMS. Null leaves the default, false.
+    /// </summary>
+    [JsonPropertyName("remindBySms")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? RemindBySms { get; set; }
+
+    /// <summary>A local voice-enabled number in your workspace to call from. Optional when there is exactly one.</summary>
+    [JsonPropertyName("from")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? From { get; set; }
+
+    /// <summary>
+    /// Record the call, or not; null uses the workspace setting. Nothing
+    /// announces the recording, so tell the other person.
+    /// </summary>
+    [JsonPropertyName("record")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Record { get; set; }
+
+    /// <summary>Longest the call may run once answered, 60-3600 seconds.</summary>
+    [JsonPropertyName("maxDurationSecs")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? MaxDurationSecs { get; set; }
+
+    /// <summary>Optional consent attestation, stored with the call.</summary>
+    [JsonPropertyName("consent")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CallConsent? Consent { get; set; }
+
+    /// <summary>Up to 20 key/value pairs stored with the call, as on <see cref="CreateCallRequest.Metadata"/>.</summary>
+    [JsonPropertyName("metadata")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string>? Metadata { get; set; }
+}
+
+/// <summary>
+/// AI-written notes on an answered call (preview), from
+/// <see cref="CallsResource.SummaryAsync"/>. <see cref="Status"/> is
+/// <c>none</c>, <c>pending</c>, <c>ready</c>, <c>failed</c> or <c>skipped</c>;
+/// the text fields are set only when it is <c>ready</c>.
+/// </summary>
+public class CallSummary
+{
+    /// <summary>The call the notes belong to.</summary>
+    [JsonPropertyName("callId")]
+    public string CallId { get; set; } = string.Empty;
+
+    /// <summary><c>none</c>, <c>pending</c>, <c>ready</c>, <c>failed</c> or <c>skipped</c>.</summary>
+    [JsonPropertyName("status")]
+    public string Status { get; set; } = string.Empty;
+
+    /// <summary>What happened on the call.</summary>
+    [JsonPropertyName("summary")]
+    public string? Summary { get; set; }
+
+    /// <summary>What the other party wanted.</summary>
+    [JsonPropertyName("callerIntent")]
+    public string? CallerIntent { get; set; }
+
+    /// <summary>How the call ended for them.</summary>
+    [JsonPropertyName("outcome")]
+    public string? Outcome { get; set; }
+
+    /// <summary>Up to 5 follow-up actions, in order.</summary>
+    [JsonPropertyName("nextSteps")]
+    public List<string> NextSteps { get; set; } = new();
+
+    /// <summary><c>positive</c>, <c>neutral</c>, <c>negative</c> or <c>mixed</c>.</summary>
+    [JsonPropertyName("sentiment")]
+    public string? Sentiment { get; set; }
+
+    /// <summary>When they asked to be contacted again.</summary>
+    [JsonPropertyName("followUpAt")]
+    public DateTime? FollowUpAt { get; set; }
+
+    /// <summary>Why there are no notes, when failed or skipped.</summary>
+    [JsonPropertyName("failureReason")]
+    public string? FailureReason { get; set; }
+
+    /// <summary>When the notes were written or given up on.</summary>
+    [JsonPropertyName("completedAt")]
+    public DateTime? CompletedAt { get; set; }
+}
+
+/// <summary>An AI agent's warm handover to a person (preview).</summary>
+public class CallHandover
+{
+    /// <summary>The person's number, in E.164.</summary>
+    [JsonPropertyName("to")]
+    public string To { get; set; } = string.Empty;
+
+    /// <summary><c>dialing</c>, <c>connected</c> or <c>failed</c>.</summary>
+    [JsonPropertyName("status")]
+    public string Status { get; set; } = string.Empty;
+
+    /// <summary>Why the agent handed over.</summary>
+    [JsonPropertyName("reason")]
+    public string Reason { get; set; } = string.Empty;
+
+    /// <summary>What the agent told the person before connecting them.</summary>
+    [JsonPropertyName("briefing")]
+    public string Briefing { get; set; } = string.Empty;
+
+    /// <summary><c>declined</c>, <c>no_answer</c>, <c>voicemail</c>, <c>failed</c> or <c>caller_left</c>; null unless failed.</summary>
+    [JsonPropertyName("failureReason")]
+    public string? FailureReason { get; set; }
+
+    /// <summary><c>keypad</c> or <c>voice</c>; null until the person accepts.</summary>
+    [JsonPropertyName("acceptedBy")]
+    public string? AcceptedBy { get; set; }
+
+    /// <summary>When the handover started.</summary>
+    [JsonPropertyName("startedAt")]
+    public DateTime StartedAt { get; set; }
+
+    /// <summary>When the caller was connected.</summary>
+    [JsonPropertyName("connectedAt")]
+    public DateTime? ConnectedAt { get; set; }
 }
 
 /// <summary>One line of an agent call's transcript.</summary>
@@ -771,4 +1121,40 @@ public class CallRecording
     /// <summary><c>audio/ogg</c> when ready, else null. Agent calls are recorded dual-channel: the agent on the left channel, the other party on the right.</summary>
     [JsonPropertyName("contentType")]
     public string? ContentType { get; set; }
+}
+
+/// <summary>What happened to a call the number forwarded.</summary>
+public class CallForwarding
+{
+    /// <summary>The phone it rang, in E.164.</summary>
+    [JsonPropertyName("to")]
+    public string To { get; set; } = string.Empty;
+
+    /// <summary><c>ringing</c>, <c>answered</c>, <c>no_answer</c>, <c>busy</c>, <c>failed</c>, <c>caller_hung_up</c> or <c>skipped</c>.</summary>
+    [JsonPropertyName("outcome")]
+    public string Outcome { get; set; } = string.Empty;
+
+    /// <summary>True when the caller left a voicemail.</summary>
+    [JsonPropertyName("voicemailTaken")]
+    public bool VoicemailTaken { get; set; }
+
+    /// <summary>The text sent to the missed caller, or null when none was tried.</summary>
+    [JsonPropertyName("missedCallText")]
+    public CallForwardingMissedCallText? MissedCallText { get; set; }
+}
+
+/// <summary>What happened to a missed-call text.</summary>
+public class CallForwardingMissedCallText
+{
+    /// <summary><c>sent</c>, <c>skipped</c> or <c>failed</c>.</summary>
+    [JsonPropertyName("status")]
+    public string Status { get; set; } = string.Empty;
+
+    /// <summary>Why it was skipped or failed, such as <c>opted_out</c>.</summary>
+    [JsonPropertyName("reason")]
+    public string? Reason { get; set; }
+
+    /// <summary>The text's message id, or null when none was created.</summary>
+    [JsonPropertyName("messageId")]
+    public string? MessageId { get; set; }
 }

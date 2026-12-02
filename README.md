@@ -1429,6 +1429,115 @@ when your own agent couldn't be reached and Sendly stepped in, and
 `websocket` agent with `409` `agent_kind_unsupported`: those answer incoming
 calls only.
 
+### Click-to-call
+
+Place a call that a person takes instead of an AI agent, for a CRM where an
+agent clicks a lead's number. Join it from your own web app, or have Sendly
+ring your phone first and dial the lead once you pick up. The same calling
+hours, do-not-call list, lines and daily minutes apply, `Consent` is
+optional, and the call is charged at the phone call rate.
+Ringing your phone first uses two lines, so that call costs twice the rate from the moment the lead answers, and counts as two lines and twice its minutes toward the daily limit.
+It is switched on
+workspace by workspace; until then these methods throw `NotFoundException`
+with `ApiErrorCode` `human_calls_not_enabled`.
+
+```csharp
+// Join from a browser: hand call.Join.Token and call.Join.Url to your calling client
+var call = await client.Calls.ClickToCallAsync(new ClickToCallRequest
+{
+    To = "+15125550142",
+    Connect = new CallConnectTarget { Type = CallConnectType.Browser, Name = "Dana" },
+    Metadata = new() { ["leadId"] = "lead_8812" },
+});
+Console.WriteLine(call.Join!.ExpiresAt); // ten minutes from now
+
+// If the browser didn't join before the token expired, get a new one
+var rejoined = await client.Calls.JoinTokenAsync(call.Id);
+
+// Or ring your own phone first; the lead rings once you pick up
+var bridged = await client.Calls.ClickToCallAsync(new ClickToCallRequest
+{
+    To = "+15125550142",
+    Connect = new CallConnectTarget { Type = CallConnectType.Phone, Number = "+15125550199" },
+});
+Console.WriteLine(bridged.Connect!.Number);
+```
+
+`JoinTokenAsync` throws `409` `call_not_joinable` for a call not placed with
+connect type `browser`, and `409` `call_ended` once the call is over.
+
+### Schedule a call
+
+Have Sendly ring your phone at a time you choose, then dial the lead once you
+pick up. `ScheduledAt` is an ISO 8601 time with a time zone, from 2 minutes to
+30 days ahead, and both numbers must be inside calling hours then. The call
+comes back with status `scheduled` and nothing is dialled until that time.
+Then every check runs again (calling hours, do-not-call list, credits, lines
+and daily minutes); one that fails ends the call `failed` or `cancelled` with
+a `HangupClass` naming it, and it is not retried. It is also cancelled if, by
+then, the key that scheduled it was revoked, the person who scheduled it left
+the workspace or lost permission to place calls, or the account was
+suspended. Like any call that rings your
+phone first, it costs twice the phone call rate from the moment the lead
+answers.
+
+```csharp
+var call = await client.Calls.ScheduleAsync(new ScheduleCallRequest
+{
+    To = "+15125550142",
+    Connect = new CallConnectTarget { Type = CallConnectType.Phone, Number = "+15125550199" },
+    ScheduledAt = "2026-12-02T15:00:00Z",
+    RemindBySms = true,
+});
+Console.WriteLine($"{call.Status} {call.ScheduledAt}"); // scheduled 2026-12-02T15:00:00.000Z
+
+// Move it while it is still scheduled
+var moved = await client.Calls.RescheduleAsync(call.Id, "2026-12-03T16:30:00Z");
+
+// Or cancel it: status cancelled, HangupClass schedule_cancelled
+var cancelled = await client.Calls.CancelAsync(call.Id);
+```
+
+With `RemindBySms = true`, when your phone doesn't pick up at the scheduled
+time Sendly texts it a reminder from the `From` number (charged like any SMS,
+and only when that number can text yours). `CancelAsync` and
+`RescheduleAsync` throw `409` `call_not_scheduled` once the call has rung or
+ended; cancelling a call that is already cancelled returns it unchanged.
+Subscribe to `call.scheduled` and `call.schedule_cancelled` to follow scheduled
+calls, and list them with `new ListCallsOptions { Status = CallStatus.Scheduled }`.
+
+### Call notes and handover to a person (preview)
+
+Switch call summaries on and Sendly writes notes after each answered agent
+call: a summary, what the caller wanted, the outcome, next steps, sentiment
+and any follow-up time. Writing them costs nothing, and the `call.summarized`
+webhook fires when they are ready. Give an agent a `Handover` and it can put
+the caller on hold, ring a person, brief them, and connect the call once they
+press 1 or say yes; if nobody takes it, the agent offers a call back or a
+text. A connected handover fires `call.transferred`.
+
+Both are in preview: until they are on for the workspace, the summary methods
+throw `NotFoundException` with `ApiErrorCode` `call_summaries_not_enabled`,
+and sending `Handover` fails with 403 `handover_not_enabled`.
+
+```csharp
+await client.Voice.CallSummaries.UpdateAsync(true);
+
+var notes = await client.Calls.SummaryAsync(callId);
+if (notes.Status == "ready")
+    Console.WriteLine($"{notes.Summary} {string.Join("; ", notes.NextSteps)}");
+
+await client.Voice.Agents.UpdateAsync(agentId, new UpdateVoiceAgentRequest
+{
+    Handover = new VoiceAgentHandoverInput
+    {
+        Enabled = true,
+        Number = "+15125550142",
+        WhenToHandOver = "The caller wants to cancel or asks about billing",
+    },
+});
+```
+
 ### Configure voice
 
 `client.Voice` configures everything a call depends on: which numbers take
@@ -1510,6 +1619,47 @@ switches it off. `VoiceEnabled = false` wins over any mode, and
 A workspace can hold up to 20 agents (`409` `agent_limit`). `TransferTo` is
 where the agent sends a caller who asks for a person, and where
 `client.Calls.TransferAsync` sends one when no number is given.
+
+#### Forward a number's calls
+
+Ring another US or Canadian phone, such as your mobile, when someone calls
+one of your numbers. When nobody answers within the ring time, the caller can
+leave a voicemail (recorded and transcribed onto the call) and get a text back
+from the number. Saving turns forwarding on straight away (voice on, mode
+`forward`) and replaces the settings as a whole, so anything you leave out goes
+back to its default: 25 seconds of ringing, the caller's number as caller ID
+where the carrier network allows it, voicemail on with a greeting that names
+your business, and no missed-call text. Removing forwarding puts the number
+back to ringing your team in the dashboard.
+
+The missed-call text goes out from the number only when it can send texts
+(toll-free verification or a 10DLC campaign) and the caller has not opted out;
+it costs normal SMS credits, and your business name is added in front unless
+the text already has it. Each forwarded minute costs the inbound rate plus the
+outbound rate. Reads need `calls:read`; saving and removing need a live key
+with `calls:write`. Call forwarding is switched on workspace by workspace;
+until it is on for yours these calls return 404 `forwarding_not_enabled`. A
+`forwardTo` that is the number itself, another of your Sendly numbers, or not
+a US or Canadian number returns 400 `invalid_forward_to`. Each call to a
+forwarding number carries `forwarding` (`to`, `outcome`, `voicemailTaken`,
+`missedCallText`) and sends the `call.forwarded`, `call.missed` and
+`call.voicemail` webhooks.
+
+```csharp
+var fwd = await client.Voice.Numbers.SetForwardingAsync("+15125550123", new SetVoiceForwardingRequest
+{
+    ForwardTo = "+15125550199",
+    RingTimeoutSecs = 20,
+    MissedCallText = new VoiceForwardingMissedCallText { Enabled = true },
+});
+Console.WriteLine($"{fwd.Active} {fwd.ForwardTo}"); // True +15125550199
+
+var current = await client.Voice.Numbers.GetForwardingAsync("+15125550123");
+
+// Stop forwarding; returns the VoiceNumber, ringing the dashboard again
+var number = await client.Voice.Numbers.DeleteForwardingAsync("+15125550123");
+Console.WriteLine(number.VoiceMode); // ring_dashboard
+```
 
 #### Bring your own agent
 
@@ -1611,6 +1761,28 @@ catch (ValidationException e) when (e.ApiErrorCode == CallErrorCode.InvalidAddre
         Console.WriteLine(e.Message);                    // 400: a field is missing or malformed
 }
 ```
+
+## Embed
+
+Show Sendly components (a conversation, an inbox, the verification status) inside your own app. Create a short-lived session on your server for each page view and put a URL from `Urls` in an iframe. The token works for one workspace and the listed components until it expires, and never reveals your API key. Needs the `sms:read` and `sms:send` scopes.
+
+```csharp
+using Sendly.Resources;
+
+var session = await client.Embed.CreateSessionAsync(new CreateEmbedSessionRequest
+{
+    Components = { EmbedComponent.Conversation },
+    ContactPhone = "+15555550123",
+    AllowedOrigins = { "https://crm.example.com" },
+    ExpiresInMinutes = 15,
+    Theme = new EmbedThemeInput { AccentColor = "#2563eb", Appearance = "system", Radius = "md" },
+});
+
+var iframeSrc = session.Urls[EmbedComponent.Conversation];
+Console.WriteLine($"{session.ExpiresAt} {session.TestMode}");
+```
+
+Components are `conversation` (needs `ContactPhone`), `inbox`, `verification-status` and `call-button` (shown disabled until calling from an embed is available). `AllowedOrigins` takes 1 to 5 https origins, scheme and host only. `ExpiresInMinutes` is 15 by default and 60 at most. `ReadOnly = true` hides the composer. With an enterprise master key, `WorkspaceId` targets a workspace the enterprise owns. While embedded components are off for your account, the call throws a `NotFoundException` whose `ApiErrorCode` is `EmbedErrorCode.EmbedNotEnabled`.
 
 ## Verify (OTP)
 
@@ -2471,6 +2643,51 @@ Three provisioning modes:
 | **Inherit** | `SourceWorkspaceId` | Shares toll-free number from verified workspace |
 | **Inherit + New Number** | `SourceWorkspaceId` + `InheritWithNewNumber = true` | Copies business info, purchases new number |
 | **Fresh** | `Verification = new SubmitVerificationOptions{...}` | Full business details, new number + carrier approval |
+
+### Add an agent (preview)
+
+`client.Enterprise.Agents.OnboardAsync(...)` adds an agent in one request: their workspace, a hosted opt-in page, a
+toll-free number, the toll-free verification, and optionally an invitation and
+an API key. It runs in the background; read progress with `GetAsync(id)`. Your account
+needs the feature turned on; until then both calls answer 403
+`feature_disabled`.
+
+Leave out `TollFreeNumber` and a toll-free number is bought, which costs money. Pass the
+number already on the workspace's verification to reuse it.
+
+```csharp
+var onboarding = await client.Enterprise.Agents.OnboardAsync(
+    new OnboardAgentRequest
+    {
+        ExternalId = "crm-agent-42",
+        Name = "Ada Lovelace Insurance",
+        Business = new AgentBusinessDetails
+        {
+            BusinessName = "Ada Lovelace Insurance LLC",
+            Website = "https://adainsurance.example",
+            Address = new AgentBusinessAddress { Street = "1 Main St", City = "Austin", State = "TX", Zip = "78701" },
+            Contact = new AgentBusinessContact { FirstName = "Ada", LastName = "Lovelace", Email = "ada@adainsurance.example", Phone = "+15125550100" },
+            Brn = "12-3456789",
+            UseCase = "Insurance Services",
+            UseCaseSummary = "Policy reminders and quotes for customers who opted in.",
+            SampleMessages = "Hi Ada, your policy renews on 1 Jan. Reply STOP to opt out.",
+        },
+        ApiKey = new AgentApiKeyOptions { Name = "CRM key", Type = "live" },
+    },
+    new IdempotentRequestOptions { IdempotencyKey = "onboard-crm-agent-42" });
+
+var status = await client.Enterprise.Agents.GetAsync(onboarding.Id);
+foreach (var step in status.Steps)
+    Console.WriteLine($"{step.Name}: {step.Status} {step.Error?.Code}");
+if (status.ApiKey?.Key is { } key)
+    Console.WriteLine($"Store this now, it is shown once: {key}");
+```
+
+The same external id always returns the same onboarding; sent again after a
+failure, it restarts from the failed step. The steps are `workspace`,
+`opt_in_page`, `phone_number`, `verification`, `invitation` and `api_key`. The
+key's secret appears once, on the first read after the `api_key` step
+completes.
 
 ### Workspace Management
 

@@ -68,11 +68,57 @@ public class VoiceResource
     /// </summary>
     public VoiceVoicesResource Voices { get; }
 
+    /// <summary>
+    /// Whether AI notes are written after each answered call (preview).
+    /// </summary>
+    public VoiceCallSummariesResource CallSummaries { get; }
+
     public VoiceResource(SendlyClient client)
     {
         Numbers = new VoiceNumbersResource(client);
         Agents = new VoiceAgentsResource(client);
         Voices = new VoiceVoicesResource(client);
+        CallSummaries = new VoiceCallSummariesResource(client);
+    }
+}
+
+/// <summary>
+/// Whether Sendly writes AI notes after each answered call (preview). Until
+/// the preview is on for the workspace, both methods fail with 404
+/// <c>call_summaries_not_enabled</c>.
+/// </summary>
+public class VoiceCallSummariesResource
+{
+    private readonly SendlyClient _client;
+
+    public VoiceCallSummariesResource(SendlyClient client)
+    {
+        _client = client;
+    }
+
+    /// <summary>Read the setting. Requires the <c>calls:read</c> scope.</summary>
+    /// <param name="cancellationToken">Cancellation token</param>
+    public async Task<VoiceCallSummarySettings> GetAsync(
+        CancellationToken cancellationToken = default)
+    {
+        using var doc = await _client.GetAsync("/voice/call-summaries", null, cancellationToken);
+        return JsonSerializer.Deserialize<VoiceCallSummarySettings>(doc.RootElement.GetRawText(), _client.JsonOptions)!;
+    }
+
+    /// <summary>
+    /// Switch AI notes on or off. Writing them costs nothing. Requires the
+    /// <c>calls:write</c> scope, a live key and a role that can change settings.
+    /// </summary>
+    /// <param name="enabled">True to write notes after each answered call</param>
+    /// <param name="options">Optional idempotency key</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    public async Task<VoiceCallSummarySettings> UpdateAsync(
+        bool enabled,
+        IdempotentRequestOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        using var doc = await _client.PatchAsync("/voice/call-summaries", new VoiceCallSummarySettings { Enabled = enabled }, options?.IdempotencyKey, cancellationToken);
+        return JsonSerializer.Deserialize<VoiceCallSummarySettings>(doc.RootElement.GetRawText(), _client.JsonOptions)!;
     }
 }
 
@@ -191,6 +237,67 @@ public class VoiceNumbersResource
             throw new ValidationException("An emergency address 'zip' is required");
 
         using var doc = await _client.PostAsync(path, address, options?.IdempotencyKey, true, cancellationToken);
+        return JsonSerializer.Deserialize<VoiceNumber>(doc.RootElement.GetRawText(), _client.JsonOptions)!;
+    }
+
+    /// <summary>
+    /// Get where a number forwards its calls. Requires the <c>calls:read</c>
+    /// scope and call forwarding switched on for the workspace.
+    /// </summary>
+    /// <param name="number">The number's id or its E.164 phone number</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns>The forwarding settings</returns>
+    /// <exception cref="NotFoundException">404 <c>forwarding_not_enabled</c>, <c>number_not_found</c> or <c>forwarding_not_found</c></exception>
+    public async Task<VoiceForwarding> GetForwardingAsync(
+        string number,
+        CancellationToken cancellationToken = default)
+    {
+        using var doc = await _client.GetAsync($"{NumberPath(number)}/forwarding", null, cancellationToken);
+        return JsonSerializer.Deserialize<VoiceForwarding>(doc.RootElement.GetRawText(), _client.JsonOptions)!;
+    }
+
+    /// <summary>
+    /// Forward a number's calls to another phone, with voicemail and a
+    /// missed-call text for callers nobody answers. Saving turns forwarding
+    /// on: voice is switched on and the mode becomes <c>forward</c>. Requires
+    /// the <c>calls:write</c> scope and a live API key.
+    /// </summary>
+    /// <param name="number">The number's id or its E.164 phone number</param>
+    /// <param name="request">The settings; <c>ForwardTo</c> is required</param>
+    /// <param name="options">Optional idempotency key</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns>The saved settings</returns>
+    /// <exception cref="ValidationException">When <paramref name="number"/> or <c>ForwardTo</c> is empty; 400 <c>invalid_request</c> or <c>invalid_forward_to</c></exception>
+    /// <exception cref="NotFoundException">404 <c>forwarding_not_enabled</c> or <c>number_not_found</c></exception>
+    public async Task<VoiceForwarding> SetForwardingAsync(
+        string number,
+        SetVoiceForwardingRequest request,
+        IdempotentRequestOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        var path = $"{NumberPath(number)}/forwarding";
+        if (request == null || string.IsNullOrWhiteSpace(request.ForwardTo))
+            throw new ValidationException("A 'ForwardTo' phone number is required");
+
+        using var doc = await _client.PutAsync(path, request, options?.IdempotencyKey, cancellationToken);
+        return JsonSerializer.Deserialize<VoiceForwarding>(doc.RootElement.GetRawText(), _client.JsonOptions)!;
+    }
+
+    /// <summary>
+    /// Stop forwarding a number's calls and remove its settings. A number
+    /// that was forwarding goes back to ringing the dashboard.
+    /// </summary>
+    /// <param name="number">The number's id or its E.164 phone number</param>
+    /// <param name="options">Optional idempotency key</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns>The number after the change</returns>
+    /// <exception cref="NotFoundException">404 <c>forwarding_not_found</c>, <c>forwarding_not_enabled</c> or <c>number_not_found</c></exception>
+    public async Task<VoiceNumber> DeleteForwardingAsync(
+        string number,
+        IdempotentRequestOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        using var doc = await _client.DeleteAsync($"{NumberPath(number)}/forwarding", options?.IdempotencyKey, cancellationToken);
         return JsonSerializer.Deserialize<VoiceNumber>(doc.RootElement.GetRawText(), _client.JsonOptions)!;
     }
 
