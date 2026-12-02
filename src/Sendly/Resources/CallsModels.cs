@@ -318,7 +318,7 @@ public static class CallErrorCode
     /// <summary>409: every line in the workspace is in use.</summary>
     public const string LinesBusy = "lines_busy";
 
-    /// <summary>429: today's calling limit has been reached.</summary>
+    /// <summary>429: today's calling limit has been reached: the workspace's or platform's minutes, or the from number's calls for the UTC day.</summary>
     public const string DailyCallLimit = "daily_call_limit";
 
     /// <summary>404: no call with that id is in the workspace.</summary>
