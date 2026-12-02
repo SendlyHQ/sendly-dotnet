@@ -1408,7 +1408,10 @@ can only be placed from US and Canadian numbers, `invalid_metadata`,
 `SendlyException` (`live_key_required`) and `429` `RateLimitException`
 (`daily_call_limit`). Each is thrown on the first attempt, so a `409`
 `lines_busy` is yours to retry. The constants live on `CallErrorCode`; statuses and hangup
-reasons on `CallStatus` and `CallHangupClass`. `call.started`, `call.completed`
+reasons on `CallStatus` and `CallHangupClass`. `EndReason` says how the call ended on
+the phone network (constants on `CallEndReason`; `Blocked` means it was refused as
+suspected spam) and `SipCode` is the network's final response code when an
+outgoing call was not answered. `call.started`, `call.completed`
 and `call.recording.ready` webhooks carry the same object in snake_case,
 including `billing`, `channel` and your `metadata`. `Channel` is `phone`,
 `whatsapp` or `browser` (constants on `CallChannel`; any other value comes

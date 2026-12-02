@@ -60,6 +60,7 @@ public class Webhook
         public const string NumberFailed = "number.failed";
         public const string NumberRequirementsRequired = "number.requirements_required";
         public const string NumberReleased = "number.released";
+        public const string NumberHealthChanged = "number.health_changed";
         public const string WhatsappAccountConnected = "whatsapp_account.connected";
         public const string WhatsappAccountFailed = "whatsapp_account.failed";
         public const string WhatsappTemplateApproved = "whatsapp_template.approved";

@@ -265,6 +265,50 @@ public static class CallHangupClass
 }
 
 /// <summary>
+/// How a call ended on the phone network. Reported as <see cref="Call.EndReason"/>
+/// once the call is terminal (null while live). More values may be added and
+/// come through unchanged.
+/// </summary>
+public static class CallEndReason
+{
+    /// <summary>The call was answered.</summary>
+    public const string Completed = "completed";
+
+    /// <summary>The line was busy.</summary>
+    public const string Busy = "busy";
+
+    /// <summary>The called party declined the call.</summary>
+    public const string Declined = "declined";
+
+    /// <summary>Nobody answered before the ring ended.</summary>
+    public const string NoAnswer = "no_answer";
+
+    /// <summary>The phone was switched off or out of reach.</summary>
+    public const string Unavailable = "unavailable";
+
+    /// <summary>The number could not be dialled.</summary>
+    public const string InvalidNumber = "invalid_number";
+
+    /// <summary>The called party's phone company refused the call, usually as suspected spam.</summary>
+    public const string Blocked = "blocked";
+
+    /// <summary>Refused for another reason.</summary>
+    public const string Rejected = "rejected";
+
+    /// <summary>The phone network failed to carry the call.</summary>
+    public const string NetworkError = "network_error";
+
+    /// <summary>The caller gave up before it was answered.</summary>
+    public const string Cancelled = "cancelled";
+
+    /// <summary>The call never rang, for example outside calling hours.</summary>
+    public const string NotPlaced = "not_placed";
+
+    /// <summary>None of the other reasons fit.</summary>
+    public const string Ended = "ended";
+}
+
+/// <summary>
 /// The <c>error</c> codes voice endpoints answer with, as carried on
 /// <see cref="Sendly.Exceptions.SendlyException.ApiErrorCode"/>.
 /// <c>insufficient_credits</c>, <c>invalid_number</c>,
@@ -574,6 +618,18 @@ public class Call
     /// <summary>Why the call ended, or null while live. See <see cref="CallHangupClass"/>.</summary>
     [JsonPropertyName("hangupClass")]
     public string? HangupClass { get; set; }
+
+    /// <summary>How the call ended on the phone network, or null while live. See <see cref="CallEndReason"/>.</summary>
+    [JsonPropertyName("endReason")]
+    public string? EndReason { get; set; }
+
+    /// <summary>
+    /// The phone network's final response code when an outgoing call was not
+    /// answered, such as 486, 480 or 608. Null while live, once answered, or
+    /// when none was received.
+    /// </summary>
+    [JsonPropertyName("sipCode")]
+    public int? SipCode { get; set; }
 
     /// <summary>
     /// Which kind of agent answered: <c>sendly</c>, or one of your own
@@ -1141,6 +1197,10 @@ public class CallForwarding
     /// <summary>The text sent to the missed caller, or null when none was tried.</summary>
     [JsonPropertyName("missedCallText")]
     public CallForwardingMissedCallText? MissedCallText { get; set; }
+
+    /// <summary>The forwarded phone's final SIP code when it did not answer.</summary>
+    [JsonPropertyName("sipCode")]
+    public int? SipCode { get; set; }
 }
 
 /// <summary>What happened to a missed-call text.</summary>
