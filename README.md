@@ -1785,7 +1785,7 @@ var iframeSrc = session.Urls[EmbedComponent.Conversation];
 Console.WriteLine($"{session.ExpiresAt} {session.TestMode}");
 ```
 
-Components are `conversation` (needs `ContactPhone`), `inbox`, `verification-status` and `call-button` (shown disabled until calling from an embed is available). `AllowedOrigins` takes 1 to 5 https origins, scheme and host only. `ExpiresInMinutes` is 15 by default and 60 at most. `ReadOnly = true` hides the composer. With an enterprise master key, `WorkspaceId` targets a workspace the enterprise owns. While embedded components are off for your account, the call throws a `NotFoundException` whose `ApiErrorCode` is `EmbedErrorCode.EmbedNotEnabled`.
+Components are `conversation` (needs `ContactPhone`), `inbox`, `verification-status` and `call-button` (a phone that calls the contact from the browser; needs the `calls:write` scope and an iframe that allows the microphone). `AllowedOrigins` takes 1 to 5 https origins, scheme and host only. `ExpiresInMinutes` is 15 by default and 60 at most. `ReadOnly = true` hides the composer. With an enterprise master key, `WorkspaceId` targets a workspace the enterprise owns. While embedded components are off for your account, the call throws a `NotFoundException` whose `ApiErrorCode` is `EmbedErrorCode.EmbedNotEnabled`.
 
 ## Verify (OTP)
 

@@ -17,7 +17,7 @@ public static class EmbedComponent
     /// <summary>Where the workspace's number verification stands.</summary>
     public const string VerificationStatus = "verification-status";
 
-    /// <summary>Shown disabled until calling from an embed is available.</summary>
+    /// <summary>A phone that calls the contact from the browser.</summary>
     public const string CallButton = "call-button";
 }
 
